@@ -1,1 +1,58 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #F5F6F8;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F1F3F6;
+  --color-border-hairline: #E4E7EC;
+  --color-ink: #111827;
+  --color-ink-muted: #5B6472;
+  --color-ink-subtle: #788292;
+  --color-teal-brand: #0D7A6F;
+  --color-teal-hover: #0A6158;
+  --color-teal-soft: #E8F4F2;
+  --color-danger: #DC2626;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  a,
+  input,
+  textarea {
+    &:focus-visible {
+      outline: 2px solid #0D7A6F;
+      outline-offset: 2px;
+    }
+  }
+}
+
+/* Custom subtle scrollbars for chat panes */
+.chat-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.chat-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-scroll::-webkit-scrollbar-thumb {
+  background: rgba(17, 24, 39, 0.14);
+  border-radius: 9999px;
+}
+
+.chat-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(17, 24, 39, 0.24);
+}

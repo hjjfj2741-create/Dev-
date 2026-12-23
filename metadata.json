@@ -1,6 +1,6 @@
 {
-  "name": "",
-  "description": "",
-  "requestFramePermissions": [],
+  "name": "BaatCheet",
+  "description": "दोस्तों से रियल-टाइम मैसेज, ऑडियो-वीडियो कॉल, YouTube वीडियो शेयरिंग और आसान इनवाइट लिंक वाला ऐप।",
+  "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

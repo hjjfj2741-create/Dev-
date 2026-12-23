@@ -1,0 +1,534 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Global primitive helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isRoomMember(roomId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds;
+    }
+
+    function isRoomCreator(roomId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        get(/databases/$(database)/documents/rooms/$(roomId)).data.creatorId == request.auth.uid;
+    }
+
+    // 3. Entity Validation Blueprints (Anti-Update-Gap)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'photoURL', 'email', 'inviteCode', 'bio', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'email', 'inviteCode', 'bio', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        isValidId(data.uid) &&
+        isStringBounded(data.displayName, 1, 80) &&
+        isStringBounded(data.photoURL, 0, 500) &&
+        isStringBounded(data.email, 3, 160) &&
+        data.email == request.auth.token.email &&
+        isStringBounded(data.inviteCode, 6, 32) &&
+        data.inviteCode.matches('^[A-Z0-9]+$') &&
+        isStringBounded(data.bio, 0, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvite(data, code) {
+      return data.keys().hasAll([
+          'code', 'type', 'creatorId', 'creatorName', 'creatorPhoto', 'roomId', 'roomName', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'type', 'creatorId', 'creatorName', 'creatorPhoto', 'roomId', 'roomName', 'createdAt'
+        ]) &&
+        data.code == code &&
+        isStringBounded(data.code, 6, 64) &&
+        data.code.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.type in ['direct', 'room'] &&
+        data.creatorId == request.auth.uid &&
+        isValidId(data.creatorId) &&
+        isStringBounded(data.creatorName, 1, 80) &&
+        isStringBounded(data.creatorPhoto, 0, 500) &&
+        isStringBounded(data.roomId, 0, 128) &&
+        isStringBounded(data.roomName, 0, 80) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll([
+          'id', 'type', 'name', 'creatorId', 'inviteCode', 'memberIds',
+          'lastMessageText', 'lastMessageType', 'lastMessageSenderId', 'lastMessageAt',
+          'activeCallId', 'activeCallType', 'activeCallBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'type', 'name', 'creatorId', 'inviteCode', 'memberIds',
+          'lastMessageText', 'lastMessageType', 'lastMessageSenderId', 'lastMessageAt',
+          'activeCallId', 'activeCallType', 'activeCallBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == roomId &&
+        isValidId(data.id) &&
+        data.type in ['direct', 'group'] &&
+        isStringBounded(data.name, 1, 80) &&
+        isValidId(data.creatorId) &&
+        isStringBounded(data.inviteCode, 6, 64) &&
+        data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.memberIds is list &&
+        data.memberIds.size() >= 1 &&
+        data.memberIds.size() <= 10 &&
+        data.memberIds[0] is string &&
+        isStringBounded(data.lastMessageText, 0, 160) &&
+        data.lastMessageType in ['text', 'youtube', 'voice', 'call', 'system'] &&
+        isStringBounded(data.lastMessageSenderId, 0, 128) &&
+        data.lastMessageAt is timestamp &&
+        isStringBounded(data.activeCallId, 0, 128) &&
+        data.activeCallType in ['none', 'audio', 'video'] &&
+        isStringBounded(data.activeCallBy, 0, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoomMember(data, memberId) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'role', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'role', 'joinedAt']) &&
+        data.uid == memberId &&
+        isValidId(data.uid) &&
+        isStringBounded(data.displayName, 1, 80) &&
+        isStringBounded(data.photoURL, 0, 500) &&
+        data.role in ['owner', 'member'] &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidMessage(data, roomId, messageId) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'senderId', 'senderName', 'senderPhoto', 'type', 'text',
+          'youtubeId', 'youtubeUrl', 'youtubeTitle',
+          'voiceDuration', 'voiceMime',
+          'replyToId', 'replyToText', 'replyToSender',
+          'callDuration', 'callKind', 'callStatus', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'roomId', 'senderId', 'senderName', 'senderPhoto', 'type', 'text',
+          'youtubeId', 'youtubeUrl', 'youtubeTitle',
+          'voiceDuration', 'voiceMime',
+          'replyToId', 'replyToText', 'replyToSender',
+          'callDuration', 'callKind', 'callStatus', 'createdAt'
+        ]) &&
+        data.id == messageId &&
+        data.roomId == roomId &&
+        isValidId(data.id) &&
+        isValidId(data.roomId) &&
+        data.senderId == request.auth.uid &&
+        isStringBounded(data.senderName, 1, 80) &&
+        isStringBounded(data.senderPhoto, 0, 500) &&
+        data.type in ['text', 'youtube', 'voice', 'call', 'system'] &&
+        isStringBounded(data.text, 0, 2000) &&
+        isStringBounded(data.youtubeId, 0, 20) &&
+        (data.youtubeId == '' || data.youtubeId.matches('^[a-zA-Z0-9_\\-]{11}$')) &&
+        isStringBounded(data.youtubeUrl, 0, 300) &&
+        isStringBounded(data.youtubeTitle, 0, 150) &&
+        data.voiceDuration is number &&
+        data.voiceDuration >= 0 &&
+        data.voiceDuration <= 120 &&
+        isStringBounded(data.voiceMime, 0, 64) &&
+        isStringBounded(data.replyToId, 0, 128) &&
+        isStringBounded(data.replyToText, 0, 160) &&
+        isStringBounded(data.replyToSender, 0, 80) &&
+        data.callDuration is number &&
+        data.callDuration >= 0 &&
+        data.callDuration <= 86400 &&
+        data.callKind in ['none', 'audio', 'video'] &&
+        data.callStatus in ['none', 'completed', 'missed', 'declined'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVoiceClip(data, roomId, messageId) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'senderId', 'mimeType', 'durationSec', 'audioData', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'roomId', 'senderId', 'mimeType', 'durationSec', 'audioData', 'createdAt'
+        ]) &&
+        data.id == messageId &&
+        data.roomId == roomId &&
+        isValidId(data.id) &&
+        isValidId(data.roomId) &&
+        data.senderId == request.auth.uid &&
+        isStringBounded(data.mimeType, 3, 64) &&
+        data.mimeType.matches('^audio/[a-zA-Z0-9.+;=\\- ]+$') &&
+        data.durationSec is number &&
+        data.durationSec >= 0 &&
+        data.durationSec <= 120 &&
+        isStringBounded(data.audioData, 16, 450000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCallSignal(data, roomId, callId) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'callerId', 'callerName', 'callerPhoto', 'calleeId',
+          'type', 'status', 'offerSdp', 'offerType', 'answerSdp', 'answerType',
+          'durationSec', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'roomId', 'callerId', 'callerName', 'callerPhoto', 'calleeId',
+          'type', 'status', 'offerSdp', 'offerType', 'answerSdp', 'answerType',
+          'durationSec', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == callId &&
+        data.roomId == roomId &&
+        isValidId(data.id) &&
+        isValidId(data.roomId) &&
+        isValidId(data.callerId) &&
+        isStringBounded(data.callerName, 1, 80) &&
+        isStringBounded(data.callerPhoto, 0, 500) &&
+        isStringBounded(data.calleeId, 0, 128) &&
+        data.type in ['audio', 'video'] &&
+        data.status in ['ringing', 'active', 'ended', 'declined'] &&
+        isStringBounded(data.offerSdp, 0, 65536) &&
+        isStringBounded(data.offerType, 0, 20) &&
+        isStringBounded(data.answerSdp, 0, 65536) &&
+        isStringBounded(data.answerType, 0, 20) &&
+        data.durationSec is number &&
+        data.durationSec >= 0 &&
+        data.durationSec <= 86400 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidIceCandidate(data) {
+      return data.keys().hasAll(['senderId', 'candidate', 'sdpMid', 'sdpMLineIndex', 'createdAt']) &&
+        data.keys().hasOnly(['senderId', 'candidate', 'sdpMid', 'sdpMLineIndex', 'createdAt']) &&
+        data.senderId == request.auth.uid &&
+        isValidId(data.senderId) &&
+        isStringBounded(data.candidate, 0, 2048) &&
+        isStringBounded(data.sdpMid, 0, 64) &&
+        data.sdpMLineIndex is number &&
+        data.sdpMLineIndex >= -1 &&
+        data.sdpMLineIndex <= 64 &&
+        data.createdAt is timestamp;
+    }
+
+    // 4. Collection: /users/{userId} (PII Isolated - Owner Only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'bio', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 5. Collection: /invites/{code} (Public-Safe, No PII)
+    match /invites/{code} {
+      allow get: if isValidId(code) && isVerified();
+      allow list: if isVerified() && existing().creatorId == request.auth.uid;
+      allow create: if isValidId(code) &&
+        isVerified() &&
+        isValidInvite(incoming(), code) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(code) &&
+        isVerified() &&
+        isValidInvite(incoming(), code) &&
+        existing().creatorId == request.auth.uid &&
+        incoming().code == existing().code &&
+        incoming().type == existing().type &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['creatorName', 'creatorPhoto', 'roomName']);
+      allow delete: if isValidId(code) && isVerified() && existing().creatorId == request.auth.uid;
+    }
+
+    // 6. Collection: /rooms/{roomId}
+    match /rooms/{roomId} {
+      allow get: if isValidId(roomId) &&
+        isVerified() &&
+        (resource == null || request.auth.uid in existing().memberIds);
+
+      allow list: if isVerified() &&
+        request.auth.uid in existing().memberIds;
+
+      allow create: if isValidId(roomId) &&
+        isVerified() &&
+        isValidRoom(incoming(), roomId) &&
+        incoming().creatorId == request.auth.uid &&
+        request.auth.uid in incoming().memberIds &&
+        incoming().activeCallId == '' &&
+        incoming().activeCallType == 'none' &&
+        incoming().activeCallBy == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().lastMessageAt == request.time &&
+        (
+          (
+            incoming().type == 'group' &&
+            incoming().memberIds.size() == 1 &&
+            incoming().memberIds[0] == request.auth.uid
+          ) ||
+          (
+            incoming().type == 'direct' &&
+            incoming().memberIds.size() == 2 &&
+            incoming().memberIds[0] != incoming().memberIds[1] &&
+            exists(/databases/$(database)/documents/invites/$(incoming().inviteCode)) &&
+            get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.type == 'direct' &&
+            get(/databases/$(database)/documents/invites/$(incoming().inviteCode)).data.creatorId in incoming().memberIds
+          )
+        );
+
+      allow update: if isValidId(roomId) &&
+        isVerified() &&
+        isValidRoom(incoming(), roomId) &&
+        incoming().id == existing().id &&
+        incoming().type == existing().type &&
+        incoming().creatorId == existing().creatorId &&
+        incoming().inviteCode == existing().inviteCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Member records latest message preview
+          (
+            request.auth.uid in existing().memberIds &&
+            incoming().lastMessageSenderId == request.auth.uid &&
+            incoming().lastMessageAt == request.time &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageType', 'lastMessageSenderId', 'lastMessageAt', 'updatedAt'
+            ])
+          ) ||
+          // Action: Member starts call trigger
+          (
+            request.auth.uid in existing().memberIds &&
+            incoming().activeCallBy == request.auth.uid &&
+            incoming().activeCallId.size() >= 1 &&
+            incoming().activeCallType in ['audio', 'video'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeCallId', 'activeCallType', 'activeCallBy', 'updatedAt'
+            ])
+          ) ||
+          // Action: Member clears call trigger
+          (
+            request.auth.uid in existing().memberIds &&
+            incoming().activeCallId == '' &&
+            incoming().activeCallType == 'none' &&
+            incoming().activeCallBy == '' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'activeCallId', 'activeCallType', 'activeCallBy', 'updatedAt'
+            ])
+          ) ||
+          // Action: Non-member joins a group room via its active invite
+          (
+            existing().type == 'group' &&
+            !(request.auth.uid in existing().memberIds) &&
+            request.auth.uid in incoming().memberIds &&
+            incoming().memberIds.size() == existing().memberIds.size() + 1 &&
+            incoming().memberIds.hasAll(existing().memberIds) &&
+            exists(/databases/$(database)/documents/invites/$(existing().inviteCode)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+          ) ||
+          // Action: Room creator renames group
+          (
+            existing().type == 'group' &&
+            existing().creatorId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(roomId) &&
+        isVerified() &&
+        existing().creatorId == request.auth.uid &&
+        existing().type == 'group';
+
+      // Subcollection: /rooms/{roomId}/members/{memberId}
+      match /members/{memberId} {
+        allow get: if isValidId(roomId) && isValidId(memberId) && isRoomMember(roomId);
+        allow list: if isRoomMember(roomId);
+        allow create: if isValidId(roomId) &&
+          isValidId(memberId) &&
+          isVerified() &&
+          isValidRoomMember(incoming(), memberId) &&
+          incoming().joinedAt == request.time &&
+          (
+            memberId == request.auth.uid ||
+            (
+              existsAfter(/databases/$(database)/documents/rooms/$(roomId)) &&
+              getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.type == 'direct' &&
+              getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.creatorId == request.auth.uid &&
+              memberId in getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds &&
+              incoming().role == 'member'
+            )
+          ) &&
+          existsAfter(/databases/$(database)/documents/rooms/$(roomId)) &&
+          memberId in getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.memberIds;
+        allow update: if isValidId(roomId) &&
+          isValidId(memberId) &&
+          isVerified() &&
+          isRoomMember(roomId) &&
+          memberId == request.auth.uid &&
+          isValidRoomMember(incoming(), memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL']);
+        allow delete: if isValidId(roomId) &&
+          isValidId(memberId) &&
+          isVerified() &&
+          (memberId == request.auth.uid || isRoomCreator(roomId));
+      }
+
+      // Subcollection: /rooms/{roomId}/messages/{messageId}
+      match /messages/{messageId} {
+        allow get: if isValidId(roomId) && isValidId(messageId) && isRoomMember(roomId);
+        allow list: if isRoomMember(roomId);
+        allow create: if isValidId(roomId) &&
+          isValidId(messageId) &&
+          isRoomMember(roomId) &&
+          isValidMessage(incoming(), roomId, messageId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(roomId) &&
+          isValidId(messageId) &&
+          isRoomMember(roomId) &&
+          existing().senderId == request.auth.uid;
+      }
+
+      // Subcollection: /rooms/{roomId}/voices/{messageId}
+      match /voices/{messageId} {
+        allow get: if isValidId(roomId) && isValidId(messageId) && isRoomMember(roomId);
+        allow list: if false;
+        allow create: if isValidId(roomId) &&
+          isValidId(messageId) &&
+          isRoomMember(roomId) &&
+          isValidVoiceClip(incoming(), roomId, messageId) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(roomId) &&
+          isValidId(messageId) &&
+          isRoomMember(roomId) &&
+          existing().senderId == request.auth.uid;
+      }
+
+      // Subcollection: /rooms/{roomId}/calls/{callId}
+      match /calls/{callId} {
+        allow get: if isValidId(roomId) && isValidId(callId) && isRoomMember(roomId);
+        allow list: if isRoomMember(roomId);
+        allow create: if isValidId(roomId) &&
+          isValidId(callId) &&
+          isRoomMember(roomId) &&
+          isValidCallSignal(incoming(), roomId, callId) &&
+          incoming().callerId == request.auth.uid &&
+          incoming().status == 'ringing' &&
+          incoming().calleeId == '' &&
+          incoming().answerSdp == '' &&
+          incoming().durationSec == 0 &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(roomId) &&
+          isValidId(callId) &&
+          isRoomMember(roomId) &&
+          isValidCallSignal(incoming(), roomId, callId) &&
+          !(existing().status in ['ended', 'declined']) &&
+          incoming().id == existing().id &&
+          incoming().roomId == existing().roomId &&
+          incoming().callerId == existing().callerId &&
+          incoming().callerName == existing().callerName &&
+          incoming().callerPhoto == existing().callerPhoto &&
+          incoming().type == existing().type &&
+          incoming().offerSdp == existing().offerSdp &&
+          incoming().offerType == existing().offerType &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (
+              existing().status == 'ringing' &&
+              existing().callerId != request.auth.uid &&
+              incoming().status == 'active' &&
+              incoming().calleeId == request.auth.uid &&
+              incoming().answerSdp.size() >= 1 &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'calleeId', 'answerSdp', 'answerType', 'status', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().status == 'ringing' &&
+              incoming().status == 'declined' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            ) ||
+            (
+              existing().status in ['ringing', 'active'] &&
+              incoming().status == 'ended' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'durationSec', 'updatedAt'])
+            )
+          );
+        allow delete: if false;
+
+        match /offerCandidates/{candidateId} {
+          allow get: if isValidId(roomId) && isValidId(callId) && isValidId(candidateId) && isRoomMember(roomId);
+          allow list: if isRoomMember(roomId);
+          allow create: if isValidId(roomId) &&
+            isValidId(callId) &&
+            isValidId(candidateId) &&
+            isRoomMember(roomId) &&
+            isValidIceCandidate(incoming()) &&
+            incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+
+        match /answerCandidates/{candidateId} {
+          allow get: if isValidId(roomId) && isValidId(callId) && isValidId(candidateId) && isRoomMember(roomId);
+          allow list: if isRoomMember(roomId);
+          allow create: if isValidId(roomId) &&
+            isValidId(callId) &&
+            isValidId(candidateId) &&
+            isRoomMember(roomId) &&
+            isValidIceCandidate(incoming()) &&
+            incoming().createdAt == request.time;
+          allow update, delete: if false;
+        }
+      }
+    }
+  }
+}

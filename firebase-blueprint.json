@@ -1,0 +1,240 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile containing PII (email).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 32, "pattern": "^[A-Z0-9]+$" },
+        "bio": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "photoURL", "email", "inviteCode", "bio", "createdAt", "updatedAt"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "Public-safe invite card with zero PII used to connect friends or join group rooms.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["direct", "room"] },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "creatorPhoto": { "type": "string", "maxLength": 500 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "roomName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "type", "creatorId", "creatorName", "creatorPhoto", "roomId", "roomName", "createdAt"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Direct or group conversation room metadata and active call signaling trigger.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["direct", "group"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberIds": { "type": "array", "description": "Strictly bounded list (max 10) for room list queries." },
+        "lastMessageText": { "type": "string", "maxLength": 160 },
+        "lastMessageType": { "type": "string", "enum": ["text", "youtube", "voice", "call", "system"] },
+        "lastMessageSenderId": { "type": "string", "maxLength": 128 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "activeCallId": { "type": "string", "maxLength": 128 },
+        "activeCallType": { "type": "string", "enum": ["none", "audio", "video"] },
+        "activeCallBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "type",
+        "name",
+        "creatorId",
+        "inviteCode",
+        "memberIds",
+        "lastMessageText",
+        "lastMessageType",
+        "lastMessageSenderId",
+        "lastMessageAt",
+        "activeCallId",
+        "activeCallType",
+        "activeCallBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Public-safe member entry for a room (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["owner", "member"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "photoURL", "role", "joinedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Chat message, voice note metadata, YouTube video share, or call log inside a room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "senderPhoto": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["text", "youtube", "voice", "call", "system"] },
+        "text": { "type": "string", "maxLength": 2000 },
+        "youtubeId": { "type": "string", "maxLength": 20 },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "youtubeTitle": { "type": "string", "maxLength": 150 },
+        "voiceDuration": { "type": "number" },
+        "voiceMime": { "type": "string", "maxLength": 64 },
+        "replyToId": { "type": "string", "maxLength": 128 },
+        "replyToText": { "type": "string", "maxLength": 160 },
+        "replyToSender": { "type": "string", "maxLength": 80 },
+        "callDuration": { "type": "number" },
+        "callKind": { "type": "string", "enum": ["none", "audio", "video"] },
+        "callStatus": { "type": "string", "enum": ["none", "completed", "missed", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "senderId",
+        "senderName",
+        "senderPhoto",
+        "type",
+        "text",
+        "youtubeId",
+        "youtubeUrl",
+        "youtubeTitle",
+        "voiceDuration",
+        "voiceMime",
+        "replyToId",
+        "replyToText",
+        "replyToSender",
+        "callDuration",
+        "callKind",
+        "callStatus",
+        "createdAt"
+      ]
+    },
+    "VoiceClip": {
+      "title": "VoiceClip",
+      "description": "Compact compressed audio payload stored separately to keep message snapshots fast.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 64 },
+        "durationSec": { "type": "number" },
+        "audioData": { "type": "string", "minLength": 16, "maxLength": 450000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "senderId", "mimeType", "durationSec", "audioData", "createdAt"]
+    },
+    "CallSignal": {
+      "title": "CallSignal",
+      "description": "WebRTC offer/answer signaling session inside a room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "callerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "callerPhoto": { "type": "string", "maxLength": 500 },
+        "calleeId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["audio", "video"] },
+        "status": { "type": "string", "enum": ["ringing", "active", "ended", "declined"] },
+        "offerSdp": { "type": "string", "maxLength": 65536 },
+        "offerType": { "type": "string", "maxLength": 20 },
+        "answerSdp": { "type": "string", "maxLength": 65536 },
+        "answerType": { "type": "string", "maxLength": 20 },
+        "durationSec": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "roomId",
+        "callerId",
+        "callerName",
+        "callerPhoto",
+        "calleeId",
+        "type",
+        "status",
+        "offerSdp",
+        "offerType",
+        "answerSdp",
+        "answerType",
+        "durationSec",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IceCandidate": {
+      "title": "IceCandidate",
+      "description": "WebRTC ICE candidate exchanged between peers during a call.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "candidate": { "type": "string", "maxLength": 2048 },
+        "sdpMid": { "type": "string", "maxLength": 64 },
+        "sdpMLineIndex": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "candidate", "sdpMid", "sdpMLineIndex", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private profile containing email and personal invite code."
+    },
+    "/invites/{code}": {
+      "schema": { "$ref": "#/entities/Invite" },
+      "description": "Public-safe invite records (zero PII) for direct friend links and group rooms."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/Room" },
+      "description": "Direct and group chat rooms with strictly bounded memberIds (max 10)."
+    },
+    "/rooms/{roomId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Room membership directory and Master Gate source of truth."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Real-time text messages, voice note metadata, YouTube video links, and call records."
+    },
+    "/rooms/{roomId}/voices/{messageId}": {
+      "schema": { "$ref": "#/entities/VoiceClip" },
+      "description": "Compressed audio clips fetched on demand for voice message playback."
+    },
+    "/rooms/{roomId}/calls/{callId}": {
+      "schema": { "$ref": "#/entities/CallSignal" },
+      "description": "WebRTC voice/video call signaling documents."
+    },
+    "/rooms/{roomId}/calls/{callId}/offerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "Caller ICE candidates for WebRTC connection."
+    },
+    "/rooms/{roomId}/calls/{callId}/answerCandidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/IceCandidate" },
+      "description": "Callee ICE candidates for WebRTC connection."
+    }
+  }
+}
